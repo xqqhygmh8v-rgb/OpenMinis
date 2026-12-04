@@ -68,6 +68,7 @@ jobs:
       - name: Build Minis.app (unsigned, Release)
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$PWD/build/DerivedData" \

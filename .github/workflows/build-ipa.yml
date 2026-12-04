@@ -1,0 +1,106 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode 26
+        run: |
+          sw_vers
+          ls /Applications | grep -i xcode || true
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then
+            echo "Selecting $XC"
+            sudo xcode-select -s "$XC"
+          fi
+          xcodebuild -version
+          if ! xcodebuild -version | grep -q "Xcode 26"; then
+            echo "::error::Xcode 26 not available on this runner"
+            exit 1
+          fi
+          xcrun --sdk iphoneos --show-sdk-version || true
+
+      - name: Download Metal toolchain (optional)
+        run: xcodebuild -downloadComponent MetalToolchain || true
+
+      - name: Install build tools
+        run: |
+          brew install ninja llvm libarchive pkg-config go || brew install ninja llvm libarchive pkg-config go
+          (which meson || pip3 install --break-system-packages meson || pipx install meson || brew install meson)
+          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
+          go version; meson --version; ninja --version
+
+      - name: Copy provider customization template (values stay empty)
+        run: |
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example \
+             src/ios/Configs/ProviderCustomization.xcconfig
+          ls -la src/ios/Configs/
+
+      - name: Build LAME
+        run: ./deps/build_lame.sh
+
+      - name: Build FFmpeg
+        run: ./deps/build_ffmpeg.sh
+
+      - name: Build iSH
+        run: ./deps/build_ish.sh
+
+      - name: Prepare Alpine rootfs
+        run: ./deps/prepare_alpine_rootfs.sh
+
+      - name: Build rclone (iOS)
+        run: ./deps/build_rclone_ios.sh
+
+      - name: Build Minis.app (unsigned, Release)
+        run: |
+          set -o pipefail
+          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build/xcodebuild.log | tail -50
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find build/DerivedData/Build/Products -maxdepth 2 -name "Minis.app" -type d | head -1)
+          echo "App bundle: $APP"
+          test -n "$APP"
+          rm -rf Payload Minis-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry Minis-unsigned.ipa Payload
+          ls -lh Minis-unsigned.ipa
+          unzip -l Minis-unsigned.ipa | head -20
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minis-unsigned-ipa
+          path: Minis-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish IPA to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view ipa-build >/dev/null 2>&1 || \
+            gh release create ipa-build --title "Unsigned IPA build" \
+              --notes "Unsigned Minis.app IPA built by GitHub Actions. Sign it yourself before installing."
+          gh release upload ipa-build Minis-unsigned.ipa --clobber
+
+      - name: Upload build logs (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: build/xcodebuild.log
+          if-no-files-found: ignore

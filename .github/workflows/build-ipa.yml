@@ -37,7 +37,12 @@ jobs:
           brew install ninja llvm lld libarchive pkg-config go || brew install ninja llvm lld libarchive pkg-config go
           (which meson || pip3 install --break-system-packages meson || pipx install meson || brew install meson)
           echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
-          go version; meson --version; ninja --version
+          # Pin Go to 1.25.5 (matches go.mod). Brew's Go 1.27 breaks the pinned
+          # go-json-experiment/json dependency (jsonv2 API drift: json.SkipFunc).
+          curl -sL https://go.dev/dl/go1.25.5.darwin-arm64.tar.gz -o /tmp/go.tar.gz
+          mkdir -p "$HOME/go1.25.5" && tar -C "$HOME/go1.25.5" --strip-components=1 -xzf /tmp/go.tar.gz
+          echo "$HOME/go1.25.5/bin" >> "$GITHUB_PATH"
+          "$HOME/go1.25.5/bin/go" version; meson --version; ninja --version
 
       - name: Copy provider customization template (values stay empty)
         run: |

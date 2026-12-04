@@ -34,7 +34,7 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install ninja llvm libarchive pkg-config go || brew install ninja llvm libarchive pkg-config go
+          brew install ninja llvm lld libarchive pkg-config go || brew install ninja llvm lld libarchive pkg-config go
           (which meson || pip3 install --break-system-packages meson || pipx install meson || brew install meson)
           echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
           go version; meson --version; ninja --version
